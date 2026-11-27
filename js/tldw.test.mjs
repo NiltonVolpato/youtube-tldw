@@ -13,6 +13,7 @@ test('injects Summarize (TL;DW) into tileRenderer long-press menu', () => {
           {
             tileRenderer: {
               style: 'TILE_STYLE_YTLR_DEFAULT',
+              contentType: 'TILE_CONTENT_TYPE_VIDEO',
               contentId: 'dQw4w9WgXcQ',
               onLongPressCommand: {
                 showMenuCommand: {
@@ -46,6 +47,7 @@ test('injects Summarize (TL;DW) into tileRenderer long-press menu', () => {
 test('injects Summarize (TL;DW) into lockupViewModel long-press menu and is idempotent', () => {
   const payload = {
     lockupViewModel: {
+      style: 'LOCKUP_STYLE_DEFAULT',
       contentType: 'LOCKUP_CONTENT_TYPE_VIDEO',
       contentId: 'abc123XYZ_9',
       rendererContext: {
@@ -132,6 +134,14 @@ test('installHooks chains after TizenTube JSON.parse and dispatches TLDW_SUMMARI
   const calls = [];
   const forwardedCommands = [];
 
+  const commandHost = function CommandHost() {};
+  commandHost.instance = {
+    resolveCommand(cmd) {
+      forwardedCommands.push(cmd);
+      return 'forwarded';
+    }
+  };
+
   const mockWindow = {
     JSON: {
       parse(text) {
@@ -151,29 +161,25 @@ test('installHooks chains after TizenTube JSON.parse and dispatches TLDW_SUMMARI
           parse(text) {
             return JSON.parse(text);
           }
-        },
-        instance: {
-          resolveCommand(cmd) {
-            forwardedCommands.push(cmd);
-            return 'forwarded';
-          }
         }
-      }
+      },
+      My: commandHost
     }
   };
 
   tldw.installHooks(mockWindow);
   // Installing twice must not double-wrap.
   const wrappedParse = mockWindow.JSON.parse;
-  const wrappedResolve = mockWindow._yttv.app.instance.resolveCommand;
+  const wrappedResolve = mockWindow._yttv.My.instance.resolveCommand;
   tldw.installHooks(mockWindow);
   assert.equal(mockWindow.JSON.parse, wrappedParse);
-  assert.equal(mockWindow._yttv.app.instance.resolveCommand, wrappedResolve);
+  assert.equal(mockWindow._yttv.My.instance.resolveCommand, wrappedResolve);
 
   const parsed = mockWindow._yttv.app.JSON.parse(
     JSON.stringify({
       tileRenderer: {
         style: 'TILE_STYLE_YTLR_DEFAULT',
+        contentType: 'TILE_CONTENT_TYPE_VIDEO',
         contentId: 'videoId1234',
         onLongPressCommand: {
           showMenuCommand: {
@@ -189,7 +195,7 @@ test('installHooks chains after TizenTube JSON.parse and dispatches TLDW_SUMMARI
     parsed.tileRenderer.onLongPressCommand.showMenuCommand.menu.menuRenderer.items[0]
       .menuServiceItemRenderer.serviceEndpoint;
 
-  const handled = mockWindow._yttv.app.instance.resolveCommand(injectedCommand);
+  const handled = mockWindow._yttv.My.instance.resolveCommand(injectedCommand);
   assert.equal(handled, true);
   assert.deepEqual(forwardedCommands, [{ signalAction: { signal: 'POPUP_BACK' } }]);
   assert.deepEqual(calls, [
@@ -200,11 +206,43 @@ test('installHooks chains after TizenTube JSON.parse and dispatches TLDW_SUMMARI
   ]);
 
   // Normal commands still pass through to original resolveCommand.
-  const normalResult = mockWindow._yttv.app.instance.resolveCommand({
+  const normalResult = mockWindow._yttv.My.instance.resolveCommand({
     watchEndpoint: { videoId: 'videoId1234' }
   });
   assert.equal(normalResult, 'forwarded');
   assert.equal(forwardedCommands.length, 2);
+
+  // YouTube TV wraps menu item clicks inside commandExecutorCommand.commands alongside CLOSE_POPUP.
+  tldw.resetLaunchDebounce();
+  const executorHandled = mockWindow._yttv.My.instance.resolveCommand({
+    commandExecutorCommand: {
+      commands: [
+        { signalAction: { signal: 'CLOSE_POPUP' } },
+        injectedCommand
+      ]
+    }
+  });
+  assert.equal(executorHandled, true);
+  assert.deepEqual(forwardedCommands[2], { signalAction: { signal: 'CLOSE_POPUP' } });
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1], {
+    title: '__TLDW__',
+    message: 'https://www.youtube.com/watch?v=videoId1234'
+  });
+
+  // Duplicate dispatch within debounce window does not re-trigger bridge.
+  assert.equal(
+    mockWindow._yttv.My.instance.resolveCommand({
+      commandExecutorCommand: {
+        commands: [
+          { signalAction: { signal: 'CLOSE_POPUP' } },
+          injectedCommand
+        ]
+      }
+    }),
+    true
+  );
+  assert.equal(calls.length, 2);
 });
 
 test('triggerTldwLaunch fails safely when bridge is missing or videoId is invalid', () => {

@@ -8,6 +8,8 @@
   var TLDW_MENU_LABEL = 'Summarize (TL;DW)';
   var YOUTUBE_VIDEO_ID_PATTERN = /^[A-Za-z0-9_-]{11}$/;
   var WRAPPED_MARKER = '__tldwWrapped';
+  var LAUNCH_DEBOUNCE_MS = 1000;
+  var lastLaunch = { videoId: null, timestamp: 0 };
 
   function isValidVideoId(candidate) {
     return typeof candidate === 'string' && YOUTUBE_VIDEO_ID_PATTERN.test(candidate);
@@ -53,21 +55,30 @@
     return null;
   }
 
-  function isNonVideoOwner(ownerNode) {
-    if (!ownerNode || typeof ownerNode !== 'object') {
+  function isNonVideoOwner(owner) {
+    if (!owner || !owner.node || typeof owner.node !== 'object') {
       return false;
     }
-    if (
-      ownerNode.contentType &&
-      ownerNode.contentType !== 'LOCKUP_CONTENT_TYPE_VIDEO'
-    ) {
-      return true;
+    var ownerNode = owner.node;
+    if (owner.type === 'lockupViewModel') {
+      return (
+        typeof ownerNode.contentType === 'string' &&
+        ownerNode.contentType !== 'LOCKUP_CONTENT_TYPE_VIDEO'
+      );
     }
-    if (
-      ownerNode.style &&
-      ownerNode.style !== 'TILE_STYLE_YTLR_DEFAULT'
-    ) {
-      return true;
+    if (owner.type === 'tileRenderer') {
+      if (
+        typeof ownerNode.style === 'string' &&
+        ownerNode.style !== 'TILE_STYLE_YTLR_DEFAULT'
+      ) {
+        return true;
+      }
+      if (
+        typeof ownerNode.contentType === 'string' &&
+        ownerNode.contentType !== 'TILE_CONTENT_TYPE_VIDEO'
+      ) {
+        return true;
+      }
     }
     return false;
   }
@@ -109,7 +120,7 @@
     return false;
   }
 
-  function injectIntoShowMenuCommand(showMenuCommand, ownerNode) {
+  function injectIntoShowMenuCommand(showMenuCommand, owner) {
     if (
       !showMenuCommand ||
       !showMenuCommand.menu ||
@@ -119,7 +130,7 @@
       return;
     }
 
-    if (isNonVideoOwner(ownerNode)) {
+    if (isNonVideoOwner(owner)) {
       return;
     }
 
@@ -128,12 +139,18 @@
       return;
     }
 
-    var videoId = extractVideoIdFromMenu(menuItems, showMenuCommand, ownerNode);
+    var videoId = extractVideoIdFromMenu(
+      menuItems,
+      showMenuCommand,
+      owner ? owner.node : null
+    );
     if (!videoId) {
       return;
     }
 
-    menuItems.push(buildTldwMenuItem(videoId));
+    // Place right after the primary "Play" item when present so it is visible without scrolling.
+    var insertIndex = menuItems.length > 0 ? 1 : 0;
+    menuItems.splice(insertIndex, 0, buildTldwMenuItem(videoId));
   }
 
   function injectTldwMenuItems(root) {
@@ -176,7 +193,9 @@
           continue;
         }
         var nextOwner =
-          key === 'tileRenderer' || key === 'lockupViewModel' ? child : owner;
+          key === 'tileRenderer' || key === 'lockupViewModel'
+            ? { type: key, node: child }
+            : owner;
         stack.push({ node: child, owner: nextOwner });
       }
     }
@@ -205,10 +224,18 @@
     return null;
   }
 
-  function triggerTldwLaunch(videoId, windowRef, originalResolveCommand) {
+  function triggerTldwLaunch(videoId, windowRef, originalResolveCommand, nowMs) {
     if (!isValidVideoId(videoId)) {
       console.error('[YouTube TL;DW] Refusing to launch with invalid videoId:', videoId);
       return false;
+    }
+
+    var timestamp = typeof nowMs === 'number' ? nowMs : Date.now();
+    if (
+      lastLaunch.videoId === videoId &&
+      timestamp - lastLaunch.timestamp < LAUNCH_DEBOUNCE_MS
+    ) {
+      return true;
     }
 
     if (typeof originalResolveCommand === 'function') {
@@ -228,9 +255,16 @@
       return false;
     }
 
+    lastLaunch.videoId = videoId;
+    lastLaunch.timestamp = timestamp;
     var videoUrl = 'https://www.youtube.com/watch?v=' + videoId;
     bridge.ShowAlertDialog(TLDW_SENTINEL_TITLE, videoUrl);
     return true;
+  }
+
+  function resetLaunchDebounce() {
+    lastLaunch.videoId = null;
+    lastLaunch.timestamp = 0;
   }
 
   function wrapJsonParse(originalParse) {
@@ -257,12 +291,39 @@
     }
 
     var wrapped = function tldwResolveCommand(command) {
-      var tldwAction = extractTldwAction(command);
-      if (tldwAction) {
-        var videoId = tldwAction.parameters && tldwAction.parameters.videoId;
+      var directAction = extractTldwAction(command);
+      if (directAction) {
+        var videoId = directAction.parameters && directAction.parameters.videoId;
         triggerTldwLaunch(videoId, windowRef, originalResolve.bind(instance));
         return true;
       }
+
+      if (
+        command &&
+        command.commandExecutorCommand &&
+        Array.isArray(command.commandExecutorCommand.commands)
+      ) {
+        var subCommands = command.commandExecutorCommand.commands;
+        var matchedAction = null;
+        for (var i = 0; i < subCommands.length; i++) {
+          var subAction = extractTldwAction(subCommands[i]);
+          if (subAction) {
+            matchedAction = subAction;
+            break;
+          }
+        }
+        if (matchedAction) {
+          for (var j = 0; j < subCommands.length; j++) {
+            if (!extractTldwAction(subCommands[j])) {
+              originalResolve.call(instance, subCommands[j]);
+            }
+          }
+          var subVideoId = matchedAction.parameters && matchedAction.parameters.videoId;
+          triggerTldwLaunch(subVideoId, windowRef, null);
+          return true;
+        }
+      }
+
       return originalResolve.apply(this, arguments);
     };
     wrapped[WRAPPED_MARKER] = true;
@@ -283,10 +344,9 @@
       return;
     }
 
-    var keys = Object.keys(yttv);
-    for (var i = 0; i < keys.length; i++) {
-      var entry = yttv[keys[i]];
-      if (!entry || typeof entry !== 'object') {
+    for (var key in yttv) {
+      var entry = yttv[key];
+      if (!entry || (typeof entry !== 'object' && typeof entry !== 'function')) {
         continue;
       }
       if (entry.JSON && typeof entry.JSON.parse === 'function') {
@@ -373,6 +433,7 @@
       extractTldwAction: extractTldwAction,
       injectTldwMenuItems: injectTldwMenuItems,
       installHooks: installHooks,
+      resetLaunchDebounce: resetLaunchDebounce,
       toTrustedScriptUrl: toTrustedScriptUrl,
       triggerTldwLaunch: triggerTldwLaunch,
       wrapJsonParse: wrapJsonParse,
