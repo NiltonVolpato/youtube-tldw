@@ -302,19 +302,51 @@
     }
   }
 
+  function toTrustedScriptUrl(windowRef, url) {
+    var trustedTypes = windowRef && windowRef.trustedTypes;
+    if (!trustedTypes) {
+      return url;
+    }
+
+    if (typeof trustedTypes.createPolicy === 'function') {
+      try {
+        var policy = trustedTypes.createPolicy('youtube-tldw', {
+          createScriptURL: function (value) {
+            return value;
+          }
+        });
+        return policy.createScriptURL(url);
+      } catch (err) {
+        console.warn('[YouTube TL;DW] Could not create TrustedTypes policy:', err);
+      }
+    }
+
+    if (
+      trustedTypes.defaultPolicy &&
+      typeof trustedTypes.defaultPolicy.createScriptURL === 'function'
+    ) {
+      return trustedTypes.defaultPolicy.createScriptURL(url);
+    }
+
+    return url;
+  }
+
   function bootstrapBrowser(windowRef) {
     if (!windowRef || !windowRef.document || windowRef.__tldwBootstrapped) {
       return;
     }
     windowRef.__tldwBootstrapped = true;
 
+    console.info('[YouTube TL;DW] Wrapper loaded; installing hooks and loading upstream TizenTube.');
     installHooks(windowRef);
 
     var container = windowRef.document.head || windowRef.document.documentElement;
     if (container) {
       var script = windowRef.document.createElement('script');
-      script.src = UPSTREAM_TIZENTUBE_URL + '?v=' + Date.now();
+      var upstreamUrl = UPSTREAM_TIZENTUBE_URL + '?v=' + Date.now();
+      script.src = toTrustedScriptUrl(windowRef, upstreamUrl);
       script.onload = function () {
+        console.info('[YouTube TL;DW] Upstream TizenTube loaded; re-verifying hooks.');
         installHooks(windowRef);
       };
       script.onerror = function (err) {
@@ -341,6 +373,7 @@
       extractTldwAction: extractTldwAction,
       injectTldwMenuItems: injectTldwMenuItems,
       installHooks: installHooks,
+      toTrustedScriptUrl: toTrustedScriptUrl,
       triggerTldwLaunch: triggerTldwLaunch,
       wrapJsonParse: wrapJsonParse,
       wrapResolveCommand: wrapResolveCommand

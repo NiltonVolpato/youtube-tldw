@@ -218,3 +218,29 @@ test('triggerTldwLaunch fails safely when bridge is missing or videoId is invali
     false
   );
 });
+
+test('toTrustedScriptUrl uses TrustedTypes policy when available and falls back safely', () => {
+  const createdPolicies = [];
+  const mockWindow = {
+    trustedTypes: {
+      createPolicy(name, rules) {
+        createdPolicies.push(name);
+        return {
+          createScriptURL(value) {
+            return { trusted: true, value: rules.createScriptURL(value) };
+          }
+        };
+      }
+    }
+  };
+
+  const result = tldw.toTrustedScriptUrl(mockWindow, 'https://cdn.jsdelivr.net/test.js');
+  assert.deepEqual(createdPolicies, ['youtube-tldw']);
+  assert.deepEqual(result, { trusted: true, value: 'https://cdn.jsdelivr.net/test.js' });
+
+  // Plain string fallback when trustedTypes is absent.
+  assert.equal(
+    tldw.toTrustedScriptUrl({}, 'https://cdn.jsdelivr.net/test.js'),
+    'https://cdn.jsdelivr.net/test.js'
+  );
+});
