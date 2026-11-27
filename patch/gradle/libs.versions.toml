@@ -1,0 +1,10 @@
+[versions]
+revanced-patcher = "22.0.0"
+smali = "3.0.8"
+guava = "33.5.0-jre"
+junit = "5.11.4"
+
+[libraries]
+guava = { module = "com.google.guava:guava", version.ref = "guava" }
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit" }
+junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }

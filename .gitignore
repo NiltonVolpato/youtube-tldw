@@ -1,0 +1,7 @@
+/tools
+/build
+/signing
+/patch/.gradle
+/patch/**/build
+*.keystore
+*.jks
