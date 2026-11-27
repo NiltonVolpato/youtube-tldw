@@ -35,9 +35,9 @@ jobs:
           FORCE: ${{ inputs.force }}
         run: |
           if [ -n "$INPUT_TAG" ]; then
-            UPSTREAM_JSON="$(curl -fsSL "https://api.github.com/repos/reisxd/TizenTubeCobalt/releases/tags/${INPUT_TAG}")"
+            UPSTREAM_JSON="$(gh api "repos/reisxd/TizenTubeCobalt/releases/tags/${INPUT_TAG}")"
           else
-            UPSTREAM_JSON="$(curl -fsSL "https://api.github.com/repos/reisxd/TizenTubeCobalt/releases/latest")"
+            UPSTREAM_JSON="$(gh api "repos/reisxd/TizenTubeCobalt/releases/latest")"
           fi
 
           UPSTREAM_TAG="$(printf '%s' "$UPSTREAM_JSON" | jq -r '.tag_name')"
@@ -94,9 +94,11 @@ jobs:
 
       - name: Download ReVanced CLI and upstream Cobalt APKs
         if: steps.upstream.outputs.should_build == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p "${RUNNER_TEMP}/work"
-          CLI_URL="$(curl -fsSL https://api.github.com/repos/ReVanced/revanced-cli/releases/latest \
+          CLI_URL="$(gh api repos/ReVanced/revanced-cli/releases/latest \
             | jq -r '.assets[] | select(.name | endswith("-all.jar")) | .browser_download_url' | head -n 1)"
           curl -fsSL "$CLI_URL" -o "${RUNNER_TEMP}/work/revanced-cli.jar"
           curl -fsSL "${{ steps.upstream.outputs.arm_url }}" -o "${RUNNER_TEMP}/work/cobalt-arm-orig.apk"
