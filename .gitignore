@@ -3,5 +3,11 @@
 /signing
 /patch/.gradle
 /patch/**/build
+/app/.gradle
+/app/.kotlin
+/app/local.properties
+/app/**/build
+/.playwright-mcp
 *.keystore
 *.jks
+*.p12
