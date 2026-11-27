@@ -12,6 +12,8 @@ import to.volpa.youtubetldw.config.AppConfig
 import to.volpa.youtubetldw.gemini.FollowUpTurn
 import to.volpa.youtubetldw.gemini.GeminiStreamer
 import to.volpa.youtubetldw.gemini.SummaryPrompt
+import to.volpa.youtubetldw.gemini.VideoMetadata
+import to.volpa.youtubetldw.gemini.VideoMetadataFetcher
 import to.volpa.youtubetldw.util.YouTubeVideoUrl
 
 internal enum class SummaryPhase {
@@ -25,6 +27,7 @@ internal enum class SummaryPhase {
 
 internal data class SummaryUiState(
     val videoUrl: YouTubeVideoUrl? = null,
+    val videoMetadata: VideoMetadata? = null,
     val model: String = AppConfig.DEFAULT_MODEL,
     val phase: SummaryPhase = SummaryPhase.IDLE,
     val summaryMarkdown: String = "",
@@ -43,15 +46,18 @@ internal class SummaryController(
     private val scope: CoroutineScope,
     private val streamer: GeminiStreamer,
     private val configProvider: () -> AppConfig,
+    private val metadataFetcher: VideoMetadataFetcher? = null,
 ) {
     private val _state = MutableStateFlow(SummaryUiState())
     val state: StateFlow<SummaryUiState> = _state.asStateFlow()
 
     private var activeJob: Job? = null
+    private var metadataJob: Job? = null
     private var lastFailedFollowUp: String? = null
 
     fun startSummary(videoUrl: YouTubeVideoUrl) {
         activeJob?.cancel()
+        metadataJob?.cancel()
         lastFailedFollowUp = null
 
         val config = configProvider()
@@ -62,6 +68,7 @@ internal class SummaryController(
                 phase = SummaryPhase.MISSING_API_KEY,
                 errorMessage = "Gemini API key is not configured yet.",
             )
+            launchMetadataFetch(videoUrl)
             return
         }
 
@@ -70,6 +77,7 @@ internal class SummaryController(
             model = config.model,
             phase = SummaryPhase.LOADING,
         )
+        launchMetadataFetch(videoUrl)
 
         activeJob = scope.launch {
             val request = SummaryPrompt.buildInitialRequest(videoUrl.canonicalUrl)
@@ -199,5 +207,20 @@ internal class SummaryController(
 
     fun cancel() {
         activeJob?.cancel()
+        metadataJob?.cancel()
+    }
+
+    private fun launchMetadataFetch(videoUrl: YouTubeVideoUrl) {
+        val fetcher = metadataFetcher ?: return
+        metadataJob = scope.launch {
+            val metadata = runCatching { fetcher.fetch(videoUrl) }.getOrNull() ?: return@launch
+            _state.update { current ->
+                if (current.videoUrl == videoUrl) {
+                    current.copy(videoMetadata = metadata)
+                } else {
+                    current
+                }
+            }
+        }
     }
 }

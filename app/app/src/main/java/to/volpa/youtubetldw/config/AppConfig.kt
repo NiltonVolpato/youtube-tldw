@@ -21,11 +21,11 @@ internal data class AppConfig(
     }
 
     companion object {
-        const val DEFAULT_MODEL = "gemini-4-hydrogen"
+        const val DEFAULT_MODEL = "gemini-flash-lite-latest"
 
         val MODEL_PRESETS = listOf(
-            "gemini-4-hydrogen",
             "gemini-flash-lite-latest",
+            "gemini-4-hydrogen",
         )
     }
 }

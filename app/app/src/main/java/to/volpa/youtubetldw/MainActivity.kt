@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import to.volpa.youtubetldw.config.ConfigStore
 import to.volpa.youtubetldw.gemini.OkHttpGeminiClient
+import to.volpa.youtubetldw.gemini.OkHttpVideoMetadataClient
 import to.volpa.youtubetldw.ui.SettingsScreen
 import to.volpa.youtubetldw.ui.SummaryController
 import to.volpa.youtubetldw.ui.SummaryScreen
@@ -53,10 +54,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         configStore = ConfigStore.getInstance(applicationContext)
+        val sharedHttpClient = OkHttpGeminiClient.defaultHttpClient()
         controller = SummaryController(
             scope = lifecycleScope,
-            streamer = OkHttpGeminiClient(),
+            streamer = OkHttpGeminiClient(httpClient = sharedHttpClient),
             configProvider = { configStore.current() },
+            metadataFetcher = OkHttpVideoMetadataClient(httpClient = sharedHttpClient),
         )
 
         handleIncomingIntent(intent)

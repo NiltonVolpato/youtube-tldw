@@ -1,5 +1,7 @@
 package to.volpa.youtubetldw.ui
 
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -9,6 +11,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,12 +42,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -57,8 +65,8 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import kotlinx.coroutines.launch
 import to.volpa.youtubetldw.gemini.FollowUpTurn
-import to.volpa.youtubetldw.gemini.MarkdownBlock
 import to.volpa.youtubetldw.gemini.SummaryPrompt
+import to.volpa.youtubetldw.gemini.VideoMetadata
 
 internal const val ADB_CONFIGURE_HINT =
     "adb shell am broadcast -a to.volpa.youtubetldw.CONFIGURE \\\n" +
@@ -80,10 +88,9 @@ internal fun SummaryScreen(
     val coroutineScope = rememberCoroutineScope()
     val scrollStepPx = with(LocalDensity.current) { 180.dp.toPx() }
     val readerFocusRequester = remember { FocusRequester() }
-    var readerFocused by remember { mutableStateOf(false) }
     var questionDraft by remember { mutableStateOf("") }
 
-    // Put D-pad focus on the scrollable summary pane as soon as content arrives so Up/Down scrolls immediately.
+    // Put D-pad focus on the scrollable right pane as soon as content arrives so Up/Down scrolls immediately.
     LaunchedEffect(state.phase) {
         if (state.phase == SummaryPhase.STREAMING || state.phase == SummaryPhase.READY) {
             runCatching { readerFocusRequester.requestFocus() }
@@ -111,94 +118,131 @@ internal fun SummaryScreen(
             canScrollDown = scrollState.canScrollForward,
         )
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(18.dp))
 
-        Box(
+        Row(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .border(
-                    width = if (readerFocused) 2.dp else 0.dp,
-                    color = if (readerFocused) TldwColors.FocusBorder.copy(alpha = 0.35f) else TldwColors.Background,
-                    shape = RoundedCornerShape(14.dp),
-                )
-                .focusRequester(readerFocusRequester)
-                .onFocusChanged { readerFocused = it.isFocused }
-                .onPreviewKeyEvent { keyEvent ->
-                    if (keyEvent.type != KeyEventType.KeyDown) {
-                        return@onPreviewKeyEvent false
-                    }
-                    when (keyEvent.key) {
-                        Key.DirectionDown -> {
-                            if (scrollState.canScrollForward) {
-                                coroutineScope.launch { scrollState.animateScrollBy(scrollStepPx) }
-                                true
-                            } else {
-                                // At bottom of text: let focus move down to Follow-Up bar or Retry button.
-                                false
-                            }
-                        }
-
-                        Key.DirectionUp -> {
-                            if (scrollState.canScrollBackward) {
-                                coroutineScope.launch { scrollState.animateScrollBy(-scrollStepPx) }
-                                true
-                            } else {
-                                false
-                            }
-                        }
-
-                        else -> false
-                    }
-                }
-                .focusable(),
+                .fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(28.dp),
         ) {
-            Column(
+            VideoContextColumn(
+                metadata = state.videoMetadata,
+                tldwHeadline = parsed.headline,
+                videoUrl = state.videoUrl?.canonicalUrl,
                 modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(scrollState)
-                    .padding(bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .weight(0.35f)
+                    .fillMaxHeight(),
+            )
+
+            Box(
+                modifier = Modifier
+                    .weight(0.65f)
+                    .fillMaxHeight()
+                    .focusRequester(readerFocusRequester)
+                    .onPreviewKeyEvent { keyEvent ->
+                        if (keyEvent.type != KeyEventType.KeyDown) {
+                            return@onPreviewKeyEvent false
+                        }
+                        when (keyEvent.key) {
+                            Key.DirectionDown -> {
+                                if (scrollState.canScrollForward) {
+                                    coroutineScope.launch { scrollState.animateScrollBy(scrollStepPx) }
+                                    true
+                                } else {
+                                    // At bottom of text: let focus move down to Follow-Up bar or Retry button.
+                                    false
+                                }
+                            }
+
+                            Key.DirectionUp -> {
+                                if (scrollState.canScrollBackward) {
+                                    coroutineScope.launch { scrollState.animateScrollBy(-scrollStepPx) }
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+
+                            else -> false
+                        }
+                    }
+                    .focusable(),
             ) {
-                when (state.phase) {
-                    SummaryPhase.MISSING_API_KEY -> {
-                        MissingApiKeyCard(onOpenSettings = onOpenSettings, onRetry = onRetry)
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(scrollState)
+                        .padding(top = 2.dp, bottom = 24.dp, end = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    when (state.phase) {
+                        SummaryPhase.MISSING_API_KEY -> {
+                            MissingApiKeyCard(onOpenSettings = onOpenSettings, onRetry = onRetry)
+                        }
+
+                        SummaryPhase.LOADING -> {
+                            LoadingSummaryNotice(model = state.model)
+                        }
+
+                        else -> {
+                            if (parsed.blocks.isNotEmpty()) {
+                                MarkdownBlocksView(blocks = parsed.blocks)
+                            } else if (state.phase == SummaryPhase.STREAMING) {
+                                Text(
+                                    text = "Writing summary…",
+                                    color = TldwColors.TextSecondary,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Light,
+                                )
+                            }
+                        }
                     }
 
-                    SummaryPhase.LOADING -> {
-                        LoadingSummaryCard(
-                            videoUrl = state.videoUrl?.canonicalUrl.orEmpty(),
-                            model = state.model,
+                    state.followUpTurns.forEachIndexed { index, turn ->
+                        FollowUpTurnCard(
+                            turn = turn,
+                            isStreaming = state.isFollowUpStreaming && index == state.followUpTurns.lastIndex,
                         )
                     }
 
-                    else -> {
-                        if (parsed.headline != null || parsed.blocks.isNotEmpty()) {
-                            SummaryBodyCard(
-                                headline = parsed.headline,
-                                blocks = parsed.blocks,
-                                isStreaming = state.phase == SummaryPhase.STREAMING,
-                            )
-                        }
+                    if (state.errorMessage != null && state.phase != SummaryPhase.MISSING_API_KEY) {
+                        ErrorCard(message = state.errorMessage, onRetry = onRetry)
                     }
                 }
 
-                state.followUpTurns.forEachIndexed { index, turn ->
-                    FollowUpTurnCard(
-                        turn = turn,
-                        isStreaming = state.isFollowUpStreaming && index == state.followUpTurns.lastIndex,
+                if (scrollState.canScrollBackward) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .height(24.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(TldwColors.Background, Color.Transparent),
+                                ),
+                            ),
                     )
                 }
 
-                if (state.errorMessage != null && state.phase != SummaryPhase.MISSING_API_KEY) {
-                    ErrorCard(message = state.errorMessage, onRetry = onRetry)
+                if (scrollState.canScrollForward) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(32.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(Color.Transparent, TldwColors.Background),
+                                ),
+                            ),
+                    )
                 }
             }
         }
 
         if (state.canAskFollowUp) {
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             FollowUpInputBar(
                 questionDraft = questionDraft,
                 onQuestionDraftChange = { questionDraft = it },
@@ -224,7 +268,11 @@ private fun HeaderBar(
     canScrollDown: Boolean,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(TldwColors.Surface)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -237,24 +285,26 @@ private fun HeaderBar(
             ) {
                 Text(
                     text = "TL;DW",
-                    color = TldwColors.TextPrimary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
+                    color = TldwColors.TextEmphasis,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
                 )
             }
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(12.dp))
             Text(
                 text = model,
                 color = TldwColors.TextSecondary,
-                fontSize = 14.sp,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Light,
                 fontFamily = FontFamily.Monospace,
             )
             if (phase == SummaryPhase.STREAMING || isFollowUpStreaming) {
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(12.dp))
                 Text(
                     text = "● Streaming…",
                     color = TldwColors.SuccessText,
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Light,
                 )
             }
         }
@@ -267,78 +317,119 @@ private fun HeaderBar(
         Text(
             text = hintText,
             color = TldwColors.TextMuted,
-            fontSize = 13.sp,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Light,
         )
     }
 }
 
 @Composable
-private fun LoadingSummaryCard(
-    videoUrl: String,
-    model: String,
+private fun VideoContextColumn(
+    metadata: VideoMetadata?,
+    tldwHeadline: String?,
+    videoUrl: String?,
+    modifier: Modifier = Modifier,
 ) {
+    val thumbnailBitmap = remember(metadata?.thumbnailBytes) {
+        metadata?.thumbnailBytes?.let { bytes ->
+            runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull()
+        }
+    }
+
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(10.dp))
+                .background(TldwColors.Surface),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (thumbnailBitmap != null) {
+                Image(
+                    bitmap = thumbnailBitmap,
+                    contentDescription = metadata?.originalTitle ?: "Video thumbnail",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Text(
+                    text = "YouTube Video",
+                    color = TldwColors.TextMuted,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Light,
+                )
+            }
+        }
+
+        if (!metadata?.originalTitle.isNullOrBlank()) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = metadata.originalTitle,
+                    color = TldwColors.TextSecondary,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.Normal,
+                )
+                if (!metadata.channelName.isNullOrBlank()) {
+                    Text(
+                        text = metadata.channelName,
+                        color = TldwColors.TextMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Light,
+                    )
+                }
+            }
+        } else if (!videoUrl.isNullOrBlank()) {
+            Text(
+                text = videoUrl,
+                color = TldwColors.TextMuted,
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+            )
+        }
+
+        if (!tldwHeadline.isNullOrBlank()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(TldwColors.Divider),
+            )
+            Text(
+                text = tldwHeadline,
+                color = TldwColors.TextEmphasis,
+                fontSize = 17.sp,
+                lineHeight = 23.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+    }
+}
+
+@Composable
+private fun LoadingSummaryNotice(model: String) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(TldwColors.Surface)
-            .padding(22.dp),
+            .padding(top = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
             text = "Analyzing video with $model…",
-            color = TldwColors.TextPrimary,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.SemiBold,
+            color = TldwColors.TextEmphasis,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Medium,
         )
         Text(
-            text = "Gemini is processing the video and generating a spoiler-forward summary.",
+            text = "Gemini is watching the video and preparing a spoiler-forward summary.",
             color = TldwColors.TextSecondary,
-            fontSize = 15.sp,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Light,
         )
-        if (videoUrl.isNotBlank()) {
-            Text(
-                text = videoUrl,
-                color = TldwColors.TextMuted,
-                fontSize = 13.sp,
-                fontFamily = FontFamily.Monospace,
-            )
-        }
-    }
-}
-
-@Composable
-private fun SummaryBodyCard(
-    headline: String?,
-    blocks: List<MarkdownBlock>,
-    isStreaming: Boolean,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(TldwColors.Surface)
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        if (!headline.isNullOrBlank()) {
-            Text(
-                text = headline,
-                color = TldwColors.TextPrimary,
-                fontSize = 22.sp,
-                lineHeight = 28.sp,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-        if (blocks.isNotEmpty()) {
-            MarkdownBlocksView(blocks = blocks)
-        } else if (isStreaming) {
-            Text(
-                text = "Writing summary…",
-                color = TldwColors.TextSecondary,
-                fontSize = 15.sp,
-            )
-        }
     }
 }
 
@@ -352,16 +443,16 @@ private fun FollowUpTurnCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(TldwColors.Surface)
-            .padding(18.dp),
+            .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
             text = "Q: ${turn.question}",
             color = TldwColors.Accent,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
         )
         if (blocks.isNotEmpty()) {
             MarkdownBlocksView(blocks = blocks)
@@ -369,7 +460,8 @@ private fun FollowUpTurnCard(
             Text(
                 text = "Thinking…",
                 color = TldwColors.TextSecondary,
-                fontSize = 15.sp,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Light,
             )
         }
     }
@@ -383,34 +475,35 @@ private fun MissingApiKeyCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(TldwColors.Surface)
-            .padding(22.dp),
+            .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
             text = "Gemini API key not configured",
-            color = TldwColors.TextPrimary,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold,
+            color = TldwColors.TextEmphasis,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Medium,
         )
         Text(
             text = "Set your key from your computer with ADB, then select Retry:",
             color = TldwColors.TextSecondary,
-            fontSize = 15.sp,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Light,
         )
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(8.dp))
                 .background(TldwColors.Background)
-                .padding(14.dp),
+                .padding(12.dp),
         ) {
             Text(
                 text = ADB_CONFIGURE_HINT,
                 color = TldwColors.SuccessText,
-                fontSize = 13.sp,
-                lineHeight = 19.sp,
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
                 fontFamily = FontFamily.Monospace,
             )
         }
@@ -438,21 +531,22 @@ private fun ErrorCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(TldwColors.ErrorSurface)
-            .padding(20.dp),
+            .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
             text = "Could not complete request",
             color = TldwColors.ErrorText,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Medium,
         )
         Text(
             text = message,
             color = TldwColors.TextPrimary,
-            fontSize = 15.sp,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Light,
         )
         Button(onClick = onRetry) {
             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -483,7 +577,7 @@ private fun FollowUpInputBar(
         Button(onClick = onVoiceClick) {
             Icon(Icons.Default.Mic, contentDescription = "Ask by voice", modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(6.dp))
-            Text("Voice Q", fontSize = 14.sp)
+            Text("Voice Q", fontSize = 13.sp)
         }
 
         Box(
@@ -503,14 +597,19 @@ private fun FollowUpInputBar(
                 Text(
                     text = "Ask a follow-up question…",
                     color = TldwColors.TextMuted,
-                    fontSize = 14.sp,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Light,
                 )
             }
             BasicTextField(
                 value = questionDraft,
                 onValueChange = onQuestionDraftChange,
                 singleLine = true,
-                textStyle = TextStyle(color = TldwColors.TextPrimary, fontSize = 14.sp),
+                textStyle = TextStyle(
+                    color = TldwColors.TextPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Light,
+                ),
                 cursorBrush = SolidColor(TldwColors.Accent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { onSubmit() }),
@@ -526,7 +625,7 @@ private fun FollowUpInputBar(
         ) {
             Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send follow-up", modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(6.dp))
-            Text("Ask", fontSize = 14.sp)
+            Text("Ask", fontSize = 13.sp)
         }
     }
 }

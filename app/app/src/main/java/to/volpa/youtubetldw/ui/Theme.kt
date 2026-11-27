@@ -6,23 +6,24 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.darkColorScheme
 
 internal object TldwColors {
-    val Background = Color(0xFF0E1014)
-    val Surface = Color(0xFF181C23)
-    val SurfaceHighlight = Color(0xFF232936)
-    val Accent = Color(0xFFE53935)
-    val AccentSoft = Color(0xFF3A1A1B)
-    val TextPrimary = Color(0xFFF3F4F6)
-    val TextSecondary = Color(0xFFA0A8B8)
-    val TextMuted = Color(0xFF6B7280)
-    val ErrorSurface = Color(0xFF2D1619)
+    val Background = Color(0xFF000000)
+    val Surface = Color(0xFF111318)
+    val SurfaceHighlight = Color(0xFF1D212A)
+    val Divider = Color(0xFF1E222B)
+    val Accent = Color(0xFFCC2929)
+    val TextEmphasis = Color(0xFFE6EAF0)
+    val TextPrimary = Color(0xFFCFD6E2)
+    val TextSecondary = Color(0xFF8C95A6)
+    val TextMuted = Color(0xFF5D6575)
+    val ErrorSurface = Color(0xFF261215)
     val ErrorText = Color(0xFFFCA5A5)
     val SuccessText = Color(0xFF86EFAC)
-    val FocusBorder = Color(0xFFF3F4F6)
+    val FocusBorder = Color(0xFFC8D0DE)
 }
 
 private val TldwDarkColorScheme = darkColorScheme(
     primary = TldwColors.Accent,
-    onPrimary = Color.White,
+    onPrimary = TldwColors.TextEmphasis,
     secondary = Color(0xFF60A5FA),
     onSecondary = Color.Black,
     background = TldwColors.Background,

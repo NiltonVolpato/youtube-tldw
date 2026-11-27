@@ -14,6 +14,8 @@ import to.volpa.youtubetldw.config.AppConfig
 import to.volpa.youtubetldw.gemini.GeminiApiException
 import to.volpa.youtubetldw.gemini.GeminiGenerateRequest
 import to.volpa.youtubetldw.gemini.GeminiStreamer
+import to.volpa.youtubetldw.gemini.VideoMetadata
+import to.volpa.youtubetldw.gemini.VideoMetadataFetcher
 import to.volpa.youtubetldw.util.YouTubeVideoUrl
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -121,5 +123,31 @@ class SummaryControllerTest {
         assertNull(controller.state.value.errorMessage)
         assertEquals(1, controller.state.value.followUpTurns.size)
         assertEquals("Recovered answer.", controller.state.value.followUpTurns[0].answer)
+    }
+
+    @Test
+    fun loadsVideoMetadataInParallelWithSummary() = runTest {
+        val expectedMetadata = VideoMetadata(
+            originalTitle = "Clickbait Video",
+            channelName = "Creator",
+            thumbnailBytes = byteArrayOf(1, 2, 3),
+        )
+        val controller = SummaryController(
+            scope = this,
+            streamer = object : GeminiStreamer {
+                override fun streamGenerate(apiKey: String, model: String, request: GeminiGenerateRequest): Flow<String> =
+                    flow { emit("# Real Title\nDone.") }
+            },
+            configProvider = { AppConfig(apiKey = "AIzaTestKey1234", model = "gemini-flash-lite-latest") },
+            metadataFetcher = object : VideoMetadataFetcher {
+                override suspend fun fetch(videoUrl: YouTubeVideoUrl): VideoMetadata = expectedMetadata
+            },
+        )
+
+        controller.startSummary(sampleUrl)
+        advanceUntilIdle()
+
+        assertEquals(expectedMetadata, controller.state.value.videoMetadata)
+        assertEquals(SummaryPhase.READY, controller.state.value.phase)
     }
 }
