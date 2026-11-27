@@ -17,12 +17,12 @@ class UserscriptUrlFormatterTest {
         )
 
         assertEquals(expectedLength, padded.length)
-        assertTrue(padded.startsWith("https://youtube-tldw.volpa.to/tldw.js?"))
+        assertTrue(padded.startsWith("https://cdn.jsdelivr.net/gh/NiltonVolpato/youtube-tldw/js/tldw.js?"))
         assertTrue(padded.endsWith("&v="))
 
         val withTimestamp = URI("${padded}1764226000000")
-        assertEquals("youtube-tldw.volpa.to", withTimestamp.host)
-        assertEquals("/tldw.js", withTimestamp.path)
+        assertEquals("cdn.jsdelivr.net", withTimestamp.host)
+        assertEquals("/gh/NiltonVolpato/youtube-tldw/js/tldw.js", withTimestamp.path)
         assertTrue(withTimestamp.query.endsWith("&v=1764226000000"))
     }
 

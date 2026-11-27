@@ -10,7 +10,8 @@ internal object UserscriptUrlFormatter {
     const val ORIGINAL_USERSCRIPT_URL =
         "https://cdn.jsdelivr.net/npm/@foxreis/tizentube/dist/userScript.js?v="
 
-    const val DEFAULT_USERSCRIPT_URL = "https://youtube-tldw.volpa.to/tldw.js?v="
+    const val DEFAULT_USERSCRIPT_URL =
+        "https://cdn.jsdelivr.net/gh/NiltonVolpato/youtube-tldw/js/tldw.js?v="
 
     val TARGET_LIBRARY_PATHS = listOf(
         "lib/armeabi-v7a/libchrobalt.so",
