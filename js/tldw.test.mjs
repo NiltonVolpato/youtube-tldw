@@ -282,3 +282,49 @@ test('toTrustedScriptUrl uses TrustedTypes policy when available and falls back 
     'https://cdn.jsdelivr.net/test.js'
   );
 });
+
+test('wrapFetch redirects TizenTube Cobalt updater to patched cobalt-v* releases', async () => {
+  const fetchedUrls = [];
+  const mockWindow = {
+    Response: globalThis.Response,
+    fetch: async (url) => {
+      fetchedUrls.push(url);
+      if (url === 'https://api.github.com/repos/NiltonVolpato/youtube-tldw/releases') {
+        return new Response(
+          JSON.stringify([
+            { tag_name: 'v1.0.0', draft: false, prerelease: false, assets: [] },
+            { tag_name: 'cobalt-v2.0.5', draft: true, prerelease: false, assets: [] },
+            {
+              tag_name: 'cobalt-v2.0.4',
+              draft: false,
+              prerelease: false,
+              published_at: '2026-11-27T00:00:00Z',
+              body: 'Patched release',
+              assets: [{ name: 'cobalt-arm.apk', browser_download_url: 'https://example.com/cobalt-arm.apk' }]
+            }
+          ]),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response('ok', { status: 200 });
+    }
+  };
+
+  tldw.installHooks(mockWindow);
+
+  const res = await mockWindow.fetch(
+    'https://api.github.com/repos/reisxd/TizenTubeCobalt/releases/latest'
+  );
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.tag_name, 'v2.0.4');
+  assert.equal(body.assets[0].name, 'cobalt-arm.apk');
+  assert.deepEqual(fetchedUrls, [
+    'https://api.github.com/repos/NiltonVolpato/youtube-tldw/releases'
+  ]);
+
+  // Unrelated URLs pass through untouched.
+  const other = await mockWindow.fetch('https://sponsor.ajay.app/api/skipSegments');
+  assert.equal(await other.text(), 'ok');
+  assert.equal(fetchedUrls[1], 'https://sponsor.ajay.app/api/skipSegments');
+});

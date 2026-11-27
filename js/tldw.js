@@ -3,6 +3,11 @@
 
   var UPSTREAM_TIZENTUBE_URL =
     'https://cdn.jsdelivr.net/npm/@foxreis/tizentube/dist/userScript.js';
+  var UPSTREAM_COBALT_RELEASE_API =
+    'https://api.github.com/repos/reisxd/TizenTubeCobalt/releases/latest';
+  var TLDW_RELEASES_API =
+    'https://api.github.com/repos/NiltonVolpato/youtube-tldw/releases';
+  var COBALT_TAG_PREFIX = 'cobalt-';
   var TLDW_ACTION = 'TLDW_SUMMARIZE';
   var TLDW_SENTINEL_TITLE = '__TLDW__';
   var TLDW_MENU_LABEL = 'Summarize (TL;DW)';
@@ -330,9 +335,82 @@
     return wrapped;
   }
 
+  function selectLatestCobaltRelease(releases) {
+    if (!Array.isArray(releases)) {
+      return null;
+    }
+    for (var i = 0; i < releases.length; i++) {
+      var release = releases[i];
+      if (
+        !release ||
+        release.draft ||
+        release.prerelease ||
+        typeof release.tag_name !== 'string' ||
+        release.tag_name.indexOf(COBALT_TAG_PREFIX) !== 0
+      ) {
+        continue;
+      }
+      var normalized = {};
+      var keys = Object.keys(release);
+      for (var k = 0; k < keys.length; k++) {
+        normalized[keys[k]] = release[keys[k]];
+      }
+      normalized.tag_name = release.tag_name.slice(COBALT_TAG_PREFIX.length);
+      return normalized;
+    }
+    return null;
+  }
+
+  function extractRequestUrl(input) {
+    if (typeof input === 'string') {
+      return input;
+    }
+    if (input && typeof input.url === 'string') {
+      return input.url;
+    }
+    return '';
+  }
+
+  function wrapFetch(originalFetch, windowRef) {
+    if (typeof originalFetch !== 'function' || originalFetch[WRAPPED_MARKER]) {
+      return originalFetch;
+    }
+
+    var wrapped = function tldwFetch(input, init) {
+      var url = extractRequestUrl(input);
+      if (url === UPSTREAM_COBALT_RELEASE_API) {
+        return originalFetch.call(windowRef, TLDW_RELEASES_API, init).then(function (response) {
+          if (!response.ok) {
+            return response;
+          }
+          return response.json().then(function (releases) {
+            var latestCobalt = selectLatestCobaltRelease(releases);
+            if (!latestCobalt) {
+              return new windowRef.Response(
+                JSON.stringify({ message: 'No patched Cobalt release published yet.' }),
+                { status: 404, headers: { 'Content-Type': 'application/json' } }
+              );
+            }
+            return new windowRef.Response(JSON.stringify(latestCobalt), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' }
+            });
+          });
+        });
+      }
+      return originalFetch.apply(this, arguments);
+    };
+    wrapped[WRAPPED_MARKER] = true;
+    return wrapped;
+  }
+
   function installHooks(windowRef) {
     if (!windowRef) {
       return;
+    }
+
+    if (typeof windowRef.fetch === 'function') {
+      windowRef.fetch = wrapFetch(windowRef.fetch, windowRef);
     }
 
     if (windowRef.JSON && typeof windowRef.JSON.parse === 'function') {
@@ -434,8 +512,10 @@
       injectTldwMenuItems: injectTldwMenuItems,
       installHooks: installHooks,
       resetLaunchDebounce: resetLaunchDebounce,
+      selectLatestCobaltRelease: selectLatestCobaltRelease,
       toTrustedScriptUrl: toTrustedScriptUrl,
       triggerTldwLaunch: triggerTldwLaunch,
+      wrapFetch: wrapFetch,
       wrapJsonParse: wrapJsonParse,
       wrapResolveCommand: wrapResolveCommand
     };
