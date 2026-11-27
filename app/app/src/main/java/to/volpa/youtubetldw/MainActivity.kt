@@ -52,7 +52,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        configStore = ConfigStore(applicationContext)
+        configStore = ConfigStore.getInstance(applicationContext)
         controller = SummaryController(
             scope = lifecycleScope,
             streamer = OkHttpGeminiClient(),

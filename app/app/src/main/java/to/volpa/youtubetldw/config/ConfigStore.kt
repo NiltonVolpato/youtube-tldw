@@ -7,24 +7,17 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * SharedPreferences-backed configuration store with live [StateFlow] updates.
+ * Process-wide SharedPreferences-backed configuration store sharing a single [StateFlow]
+ * across activities and broadcast receivers (avoids WeakHashMap listener GC under R8).
  */
-internal class ConfigStore(context: Context) {
+internal class ConfigStore private constructor(context: Context) {
     private val preferences: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     private val _config = MutableStateFlow(readSnapshot())
     val config: StateFlow<AppConfig> = _config.asStateFlow()
 
-    private val changeListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-        _config.value = readSnapshot()
-    }
-
-    init {
-        preferences.registerOnSharedPreferenceChangeListener(changeListener)
-    }
-
-    fun current(): AppConfig = readSnapshot()
+    fun current(): AppConfig = _config.value
 
     fun update(apiKey: String? = null, model: String? = null): AppConfig {
         val editor = preferences.edit()
@@ -56,5 +49,13 @@ internal class ConfigStore(context: Context) {
         private const val PREFS_NAME = "youtube_tldw_config"
         private const val KEY_API_KEY = "api_key"
         private const val KEY_MODEL = "model"
+
+        @Volatile
+        private var instance: ConfigStore? = null
+
+        fun getInstance(context: Context): ConfigStore =
+            instance ?: synchronized(this) {
+                instance ?: ConfigStore(context.applicationContext).also { instance = it }
+            }
     }
 }

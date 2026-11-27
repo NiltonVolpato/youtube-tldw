@@ -26,7 +26,7 @@ internal fun MarkdownBlocksView(
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         for (block in blocks) {
             when (block) {
@@ -34,10 +34,10 @@ internal fun MarkdownBlocksView(
                     Text(
                         text = renderInlineMarkdown(block.text),
                         color = TldwColors.TextPrimary,
-                        fontSize = 22.sp,
-                        lineHeight = 30.sp,
+                        fontSize = 17.sp,
+                        lineHeight = 23.sp,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(top = 8.dp),
+                        modifier = Modifier.padding(top = 6.dp),
                     )
                 }
 
@@ -46,16 +46,16 @@ internal fun MarkdownBlocksView(
                         Text(
                             text = "•",
                             color = TldwColors.Accent,
-                            fontSize = 20.sp,
-                            lineHeight = 29.sp,
+                            fontSize = 16.sp,
+                            lineHeight = 22.sp,
                             fontWeight = FontWeight.Bold,
                         )
-                        Spacer(modifier = Modifier.width(12.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
                         Text(
                             text = renderInlineMarkdown(block.text),
                             color = TldwColors.TextPrimary,
-                            fontSize = 19.sp,
-                            lineHeight = 29.sp,
+                            fontSize = 15.sp,
+                            lineHeight = 22.sp,
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -65,8 +65,8 @@ internal fun MarkdownBlocksView(
                     Text(
                         text = renderInlineMarkdown(block.text),
                         color = TldwColors.TextPrimary,
-                        fontSize = 19.sp,
-                        lineHeight = 29.sp,
+                        fontSize = 15.sp,
+                        lineHeight = 22.sp,
                     )
                 }
             }

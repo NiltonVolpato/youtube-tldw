@@ -31,7 +31,7 @@ class ConfigReceiver : BroadcastReceiver() {
             return
         }
 
-        val updated = ConfigStore(context).update(apiKey = apiKey, model = model)
+        val updated = ConfigStore.getInstance(context).update(apiKey = apiKey, model = model)
         Log.i(
             LOG_TAG,
             "Updated config: model=${updated.model}, apiKey=${updated.maskedApiKey()}",
