@@ -10,13 +10,44 @@ internal object UserscriptUrlFormatter {
     const val ORIGINAL_USERSCRIPT_URL =
         "https://cdn.jsdelivr.net/npm/@foxreis/tizentube/dist/userScript.js?v="
 
-    const val DEFAULT_USERSCRIPT_URL =
-        "https://cdn.jsdelivr.net/gh/NiltonVolpato/youtube-tldw/js/tldw.js?v="
+    const val DEFAULT_USERSCRIPT_URL = "https://tldw.volpa.to/js/tldw.js?v="
+
+    const val ORIGINAL_CSP_HOST_SLOT = "tizentube.app"
+
+    private val BUILTIN_CSP_ALLOWLIST_HOSTS = setOf(
+        "cdn.jsdelivr.net",
+        "api.github.com",
+        "sponsor.ajay.app",
+        "dearrow-thumb.ajay.app",
+        ORIGINAL_CSP_HOST_SLOT,
+    )
 
     val TARGET_LIBRARY_PATHS = listOf(
         "lib/armeabi-v7a/libchrobalt.so",
         "lib/arm64-v8a/libchrobalt.so",
     )
+
+    /**
+     * Returns the custom CSP allowlist host replacement to write over {@link #ORIGINAL_CSP_HOST_SLOT}
+     * in {@code libchrobalt.so}, or {@code null} if the URL's host is already allowlisted by Cobalt.
+     *
+     * @throws IllegalArgumentException if a custom host does not match the exact 13-byte slot length.
+     */
+    fun resolveCspHostReplacement(rawUrl: String): String? {
+        val parsedUri = parseValidatedUri(rawUrl)
+        val host = parsedUri.host.lowercase()
+        if (host in BUILTIN_CSP_ALLOWLIST_HOSTS) {
+            return null
+        }
+
+        val expectedLength = ORIGINAL_CSP_HOST_SLOT.length
+        require(host.length == expectedLength) {
+            "Custom userscript host '$host' is ${host.length} bytes, but Cobalt's CSP allowlist " +
+                "slot ('$ORIGINAL_CSP_HOST_SLOT') requires exactly $expectedLength bytes " +
+                "(or use a built-in host such as cdn.jsdelivr.net)."
+        }
+        return host
+    }
 
     /**
      * Parses, validates, and pads {@code rawUrl} to match the exact byte length of
@@ -27,27 +58,7 @@ internal object UserscriptUrlFormatter {
      */
     fun formatPaddedUserscriptUrl(rawUrl: String): String {
         val trimmed = rawUrl.trim()
-        require(trimmed.isNotEmpty()) { "Userscript URL must not be blank." }
-        require(trimmed.all { it.code in 0x21..0x7E }) {
-            "Userscript URL must contain only printable ASCII characters without whitespace."
-        }
-
-        val parsedUri = try {
-            URI(trimmed)
-        } catch (exception: URISyntaxException) {
-            throw IllegalArgumentException("Invalid userscript URL: $trimmed", exception)
-        }
-
-        val scheme = parsedUri.scheme?.lowercase()
-        require(scheme == "http" || scheme == "https") {
-            "Userscript URL must use http:// or https:// scheme: $trimmed"
-        }
-        require(!parsedUri.host.isNullOrBlank()) {
-            "Userscript URL must include a host: $trimmed"
-        }
-        require(parsedUri.fragment == null) {
-            "Userscript URL must not contain a '#' fragment: $trimmed"
-        }
+        parseValidatedUri(trimmed)
 
         val normalized = when {
             trimmed.endsWith("?v=") || trimmed.endsWith("&v=") -> trimmed
@@ -79,6 +90,32 @@ internal object UserscriptUrlFormatter {
             "Internal error: padded URL length ${padded.length} != $targetLength"
         }
         return padded
+    }
+
+    private fun parseValidatedUri(rawUrl: String): URI {
+        val trimmed = rawUrl.trim()
+        require(trimmed.isNotEmpty()) { "Userscript URL must not be blank." }
+        require(trimmed.all { it.code in 0x21..0x7E }) {
+            "Userscript URL must contain only printable ASCII characters without whitespace."
+        }
+
+        val parsedUri = try {
+            URI(trimmed)
+        } catch (exception: URISyntaxException) {
+            throw IllegalArgumentException("Invalid userscript URL: $trimmed", exception)
+        }
+
+        val scheme = parsedUri.scheme?.lowercase()
+        require(scheme == "http" || scheme == "https") {
+            "Userscript URL must use http:// or https:// scheme: $trimmed"
+        }
+        require(!parsedUri.host.isNullOrBlank()) {
+            "Userscript URL must include a host: $trimmed"
+        }
+        require(parsedUri.fragment == null) {
+            "Userscript URL must not contain a '#' fragment: $trimmed"
+        }
+        return parsedUri
     }
 
     /**

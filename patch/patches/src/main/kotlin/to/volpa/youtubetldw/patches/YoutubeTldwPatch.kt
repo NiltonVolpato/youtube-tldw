@@ -10,31 +10,52 @@ private const val EXTENSION_CLASS_DESCRIPTOR = "Lto/volpa/youtubetldw/extension/
 
 private fun userscriptUrlBinaryPatch(userscriptUrlProvider: () -> String) = rawResourcePatch {
     apply {
-        val paddedUrl = try {
-            UserscriptUrlFormatter.formatPaddedUserscriptUrl(userscriptUrlProvider())
+        val rawUrl = userscriptUrlProvider()
+        val paddedUrl: String
+        val cspHostReplacement: String?
+        try {
+            paddedUrl = UserscriptUrlFormatter.formatPaddedUserscriptUrl(rawUrl)
+            cspHostReplacement = UserscriptUrlFormatter.resolveCspHostReplacement(rawUrl)
         } catch (exception: IllegalArgumentException) {
             throw PatchException(exception.message ?: "Invalid userscript URL.", exception)
         }
 
-        val needle = UserscriptUrlFormatter.ORIGINAL_USERSCRIPT_URL.toByteArray(Charsets.US_ASCII)
-        val replacement = paddedUrl.toByteArray(Charsets.US_ASCII)
+        val urlNeedle = UserscriptUrlFormatter.ORIGINAL_USERSCRIPT_URL.toByteArray(Charsets.US_ASCII)
+        val urlReplacement = paddedUrl.toByteArray(Charsets.US_ASCII)
+        val cspNeedle = UserscriptUrlFormatter.ORIGINAL_CSP_HOST_SLOT.toByteArray(Charsets.US_ASCII)
+        val cspReplacement = cspHostReplacement?.toByteArray(Charsets.US_ASCII)
 
         var patchedCount = 0
         for (libraryPath in UserscriptUrlFormatter.TARGET_LIBRARY_PATHS) {
             val libraryFile = get(libraryPath, copy = true)
             if (!libraryFile.exists()) continue
 
-            val updatedBytes = try {
+            var updatedBytes = try {
                 UserscriptUrlFormatter.replaceBytesExactlyOnce(
                     haystack = libraryFile.readBytes(),
-                    needle = needle,
-                    replacement = replacement,
+                    needle = urlNeedle,
+                    replacement = urlReplacement,
                 )
             } catch (exception: IllegalStateException) {
                 throw PatchException(
-                    "Failed to patch $libraryPath: ${exception.message}",
+                    "Failed to patch userscript URL in $libraryPath: ${exception.message}",
                     exception,
                 )
+            }
+
+            if (cspReplacement != null) {
+                updatedBytes = try {
+                    UserscriptUrlFormatter.replaceBytesExactlyOnce(
+                        haystack = updatedBytes,
+                        needle = cspNeedle,
+                        replacement = cspReplacement,
+                    )
+                } catch (exception: IllegalStateException) {
+                    throw PatchException(
+                        "Failed to patch CSP allowlist host in $libraryPath: ${exception.message}",
+                        exception,
+                    )
+                }
             }
 
             libraryFile.writeBytes(updatedBytes)
@@ -66,11 +87,12 @@ val youtubeTldwPatch = bytecodePatch(
     val userscriptUrl by stringOption(
         name = "Userscript URL",
         default = UserscriptUrlFormatter.DEFAULT_USERSCRIPT_URL,
-        description = "Userscript URL to inject into Cobalt (max 69 bytes including ?v=).",
+        description = "Userscript URL to inject into Cobalt (max 69 bytes including ?v=; custom hosts must be 13 bytes to replace tizentube.app in CSP).",
         required = true,
     ) { candidate ->
         candidate != null && runCatching {
             UserscriptUrlFormatter.formatPaddedUserscriptUrl(candidate)
+            UserscriptUrlFormatter.resolveCspHostReplacement(candidate)
         }.isSuccess
     }
 

@@ -17,13 +17,33 @@ class UserscriptUrlFormatterTest {
         )
 
         assertEquals(expectedLength, padded.length)
-        assertTrue(padded.startsWith("https://cdn.jsdelivr.net/gh/NiltonVolpato/youtube-tldw/js/tldw.js?"))
+        assertTrue(padded.startsWith("https://tldw.volpa.to/js/tldw.js?"))
         assertTrue(padded.endsWith("&v="))
 
         val withTimestamp = URI("${padded}1764226000000")
-        assertEquals("cdn.jsdelivr.net", withTimestamp.host)
-        assertEquals("/gh/NiltonVolpato/youtube-tldw/js/tldw.js", withTimestamp.path)
+        assertEquals("tldw.volpa.to", withTimestamp.host)
+        assertEquals("/js/tldw.js", withTimestamp.path)
         assertTrue(withTimestamp.query.endsWith("&v=1764226000000"))
+    }
+
+    @Test
+    fun resolvesCspHostReplacementOnlyForCustom13ByteHosts() {
+        assertEquals(
+            "tldw.volpa.to",
+            UserscriptUrlFormatter.resolveCspHostReplacement("https://tldw.volpa.to/js/tldw.js?v=")
+        )
+        assertEquals(
+            null,
+            UserscriptUrlFormatter.resolveCspHostReplacement(
+                "https://cdn.jsdelivr.net/gh/NiltonVolpato/youtube-tldw/js/tldw.js?v="
+            )
+        )
+        assertFailsWith<IllegalArgumentException> {
+            UserscriptUrlFormatter.resolveCspHostReplacement("https://youtube-tldw.volpa.to/tldw.js?v=")
+        }
+        assertFailsWith<IllegalArgumentException> {
+            UserscriptUrlFormatter.resolveCspHostReplacement("http://127.0.0.1:8765/tldw.js?v=")
+        }
     }
 
     @Test
